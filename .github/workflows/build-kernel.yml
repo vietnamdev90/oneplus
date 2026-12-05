@@ -1,0 +1,170 @@
+name: Build OnePlus 15 Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Nền tảng kernel (SM8850 = canoe)"
+        required: true
+        default: "canoe"
+      variant:
+        description: "Loại build"
+        type: choice
+        options:
+          - perf
+          - consolidate
+        default: "perf"
+      lto:
+        description: "Chế độ LTO (khuyên dùng thin trên GitHub Runner để tránh OOM/timeout)"
+        type: choice
+        options:
+          - thin
+          - full
+          - none
+        default: "thin"
+      tools_tag:
+        description: "Tag Release chứa bộ tool đã đóng gói"
+        required: true
+        default: "oneplus15-tools"
+      publish_release:
+        description: "Tải kernel build xong lên GitHub Release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Free up disk space and add swap
+        run: |
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/lib/android \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/share/swift
+
+          # Thêm 6GB swap để tránh OOM khi link LTO trên runner 16GB RAM
+          sudo fallocate -l 6G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+
+          df -h
+          free -h
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential cpio curl flex git kmod \
+            libelf-dev libncurses-dev libssl-dev lz4 pigz \
+            python3 python-is-python3 rsync unzip zip zstd
+
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Download and extract prebuilt tools from Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TOOLS_TAG: ${{ inputs.tools_tag }}
+        run: |
+          TOOLS_DL="${RUNNER_TEMP}/tools_dl"
+          mkdir -p "$TOOLS_DL"
+
+          gh release download "$TOOLS_TAG" \
+            --repo vietnamdev90/oneplus \
+            --pattern "oneplus15-tools.tar.zst.part-*" \
+            --pattern "SHA256SUMS.txt" \
+            --dir "$TOOLS_DL"
+
+          (cd "$TOOLS_DL" && sha256sum -c SHA256SUMS.txt)
+
+          # Gộp và giải nén vào gốc workspace (tự ghép vào kernel_platform/)
+          cat "$TOOLS_DL"/oneplus15-tools.tar.zst.part-* \
+            | tar --use-compress-program="unzstd -T0" -xf - -C .
+
+          rm -rf "$TOOLS_DL"
+          df -h
+
+      - name: Build kernel
+        env:
+          TARGET: ${{ inputs.target }}
+          VARIANT: ${{ inputs.variant }}
+          LTO: ${{ inputs.lto }}
+          RECOMPILE_KERNEL: "1"
+        run: |
+          set -eo pipefail
+          chmod +x kernel_platform/oplus/build/*.sh kernel_platform/build/android/prepare_vendor.sh
+
+          # Chạy theo luồng chuẩn của Oplus (tự thiết lập SM8850, --skip abl, ANDROID_BUILD_TOP...)
+          bash -o pipefail -c "LTO=${LTO} ./kernel_platform/oplus/build/oplus_build_kernel.sh ${TARGET} ${VARIANT}"
+
+      - name: Package build outputs
+        env:
+          TARGET: ${{ inputs.target }}
+          VARIANT: ${{ inputs.variant }}
+        run: |
+          DIST_DIR="kernel_platform/out/msm-kernel-${TARGET}-${VARIANT}/dist"
+          KP_OUT="device/qcom/${TARGET}-kernel"
+          OUT_PKG="${RUNNER_TEMP}/kernel_out"
+          mkdir -p "$OUT_PKG/boot" "$OUT_PKG/modules" "$OUT_PKG/dtbs"
+
+          echo "=== Checking dist output ==="
+          ls -lh "$DIST_DIR" || true
+
+          # Kiểm tra có Image hay không để chắc chắn build thành công
+          if [ ! -f "${DIST_DIR}/Image" ] && [ ! -f "${KP_OUT}/Image" ]; then
+            echo "ERROR: Không tìm thấy file Image sau khi build!"
+            exit 1
+          fi
+
+          # Gom Image, DTB/DTBO và các file .ko
+          for f in Image Image.lz4 Image.gz dtb.img dtbo.img System.map; do
+            [ -f "${DIST_DIR}/${f}" ] && cp "${DIST_DIR}/${f}" "$OUT_PKG/boot/"
+          done
+          [ -d "${KP_OUT}/merged-dtbs" ] && cp -r "${KP_OUT}/merged-dtbs/"* "$OUT_PKG/dtbs/" 2>/dev/null || true
+          find "$DIST_DIR" -maxdepth 1 -name "*.ko" -exec cp {} "$OUT_PKG/modules/" \;
+          [ -f "${KP_OUT}/modules.load" ] && cp "${KP_OUT}/modules.load" "$OUT_PKG/modules/"
+
+          ARCHIVE_NAME="oneplus15-${TARGET}-${VARIANT}-$(date -u +'%Y%m%d-%H%M').tar.zst"
+          tar -C "$OUT_PKG" -cf - . | zstd -T0 -9 -o "${RUNNER_TEMP}/${ARCHIVE_NAME}"
+
+          echo "ARCHIVE_NAME=${ARCHIVE_NAME}" >> "$GITHUB_ENV"
+          echo "ARCHIVE_PATH=${RUNNER_TEMP}/${ARCHIVE_NAME}" >> "$GITHUB_ENV"
+          ls -lh "${RUNNER_TEMP}/${ARCHIVE_NAME}"
+
+      - name: Upload kernel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-${{ inputs.target }}-${{ inputs.variant }}
+          path: ${{ env.ARCHIVE_PATH }}
+          retention-days: 14
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-${{ inputs.target }}-${{ inputs.variant }}
+          path: LOGDIR/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Publish kernel to GitHub Release (optional)
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET: ${{ inputs.target }}
+          VARIANT: ${{ inputs.variant }}
+          LTO: ${{ inputs.lto }}
+        run: |
+          TAG="kernel-${TARGET}-${VARIANT}-$(date -u +'%Y%m%d-%H%M')"
+          gh release create "$TAG" "${ARCHIVE_PATH}" \
+            --title "OnePlus 15 Kernel (${TARGET} / ${VARIANT})" \
+            --notes "Built from \`${GITHUB_SHA::7}\` | Target: \`${TARGET}\` | Variant: \`${VARIANT}\` | LTO: \`${LTO}\`"
