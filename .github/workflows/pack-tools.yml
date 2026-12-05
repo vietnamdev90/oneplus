@@ -1,0 +1,116 @@
+name: Pack OnePlus 15 Kernel Tools
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest_file:
+        description: "Đường dẫn file manifest XML trong repo"
+        required: true
+        default: "oneplus_15.xml"
+      release_tag:
+        description: "Tag của GitHub Release"
+        required: true
+        default: "oneplus15-tools"
+      zstd_level:
+        description: "Mức nén zstd (3=nhanh, 9=cân bằng, 15=nhỏ hơn)"
+        required: true
+        default: "9"
+
+permissions:
+  contents: write
+
+jobs:
+  pack-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Free up disk space on runner
+        run: |
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/lib/android \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/share/swift
+          df -h
+
+      - name: Checkout manifest only
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: ${{ inputs.manifest_file }}
+          sparse-checkout-cone-mode: false
+
+      - name: Install repo tool and zstd
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zstd curl git python3
+          sudo curl -sSL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo
+          sudo chmod +x /usr/local/bin/repo
+
+      - name: Sync tools from manifest
+        env:
+          MANIFEST_FILE: ${{ inputs.manifest_file }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git config --global color.ui false
+
+          # Tạo local manifest repo để dùng trực tiếp với `repo init`
+          MANIFEST_REPO="${RUNNER_TEMP}/manifest_repo"
+          WORK_DIR="${RUNNER_TEMP}/tools_work"
+          mkdir -p "$MANIFEST_REPO" "$WORK_DIR"
+          cp "${GITHUB_WORKSPACE}/${MANIFEST_FILE}" "${MANIFEST_REPO}/default.xml"
+
+          git -C "$MANIFEST_REPO" init -b main
+          git -C "$MANIFEST_REPO" add default.xml
+          git -C "$MANIFEST_REPO" commit -m "Add manifest"
+
+          cd "$WORK_DIR"
+          repo init -u "file://${MANIFEST_REPO}" -b main -m default.xml --depth=1
+          repo sync -c --no-tags --no-clone-bundle --force-sync -j4 || \
+          repo sync -c --no-tags --no-clone-bundle --force-sync -j2
+
+      - name: Strip .git/.repo and compress into <=1.8GB parts
+        env:
+          ZSTD_LEVEL: ${{ inputs.zstd_level }}
+        run: |
+          WORK_DIR="${RUNNER_TEMP}/tools_work"
+          OUT_DIR="${RUNNER_TEMP}/release_assets"
+          mkdir -p "$OUT_DIR"
+
+          cd "$WORK_DIR"
+          rm -rf .repo
+          find kernel_platform -name ".git" -exec rm -rf {} +
+
+          # Kiểm tra nhanh các symlink <linkfile> đã được repo tạo
+          ls -la kernel_platform/build/prebuilts/ kernel_platform/build/build-tools/
+
+          # Nén tar + zstd đa luồng và cắt nhỏ <= 1.8GB/file để không chạm giới hạn 2GB của Release
+          tar -cf - kernel_platform \
+            | zstd -T0 "-${ZSTD_LEVEL}" \
+            | split -b 1800M -d -a 2 - "${OUT_DIR}/oneplus15-tools.tar.zst.part-"
+
+          cd "$OUT_DIR"
+          sha256sum oneplus15-tools.tar.zst.part-* > SHA256SUMS.txt
+          ls -lh "$OUT_DIR"
+
+          # Xóa thư mục tạm để giải phóng dung lượng
+          rm -rf "$WORK_DIR"
+
+      - name: Upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          MANIFEST_FILE: ${{ inputs.manifest_file }}
+        run: |
+          OUT_DIR="${RUNNER_TEMP}/release_assets"
+
+          # Xóa release cũ nếu trùng tag để tránh sót file part cũ
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release delete "$RELEASE_TAG" --yes --cleanup-tag
+          fi
+
+          gh release create "$RELEASE_TAG" "${OUT_DIR}"/* \
+            --title "OnePlus 15 Kernel Tools (${RELEASE_TAG})" \
+            --notes "Prebuilt tools synced from \`${MANIFEST_FILE}\` on $(date -u +'%Y-%m-%d %H:%M UTC')."
