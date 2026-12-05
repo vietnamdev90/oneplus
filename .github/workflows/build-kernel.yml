@@ -14,14 +14,6 @@ on:
           - perf
           - consolidate
         default: "perf"
-      lto:
-        description: "Chế độ LTO (khuyên dùng thin trên GitHub Runner để tránh OOM/timeout)"
-        type: choice
-        options:
-          - thin
-          - full
-          - none
-        default: "thin"
       tools_tag:
         description: "Tag Release chứa bộ tool đã đóng gói"
         required: true
@@ -99,14 +91,18 @@ jobs:
         env:
           TARGET: ${{ inputs.target }}
           VARIANT: ${{ inputs.variant }}
-          LTO: ${{ inputs.lto }}
           RECOMPILE_KERNEL: "1"
         run: |
           set -eo pipefail
+          unset LTO
           chmod +x kernel_platform/oplus/build/*.sh kernel_platform/build/android/prepare_vendor.sh
 
-          # Chạy theo luồng chuẩn của Oplus (tự thiết lập SM8850, --skip abl, ANDROID_BUILD_TOP...)
-          bash -o pipefail -c "LTO=${LTO} ./kernel_platform/oplus/build/oplus_build_kernel.sh ${TARGET} ${VARIANT}"
+          bash -eo pipefail -c '
+            source kernel_platform/oplus/build/oplus_setup.sh "'"${TARGET}"'" "'"${VARIANT}"'"
+            init_build_environment
+            ./kernel_platform/build/android/prepare_vendor.sh "${variants_platform}" "${variants_type}" \
+              2>&1 | tee "${TOPDIR}/LOGDIR/build_$(date +"%Y_%m_%d_%H_%M_%S").log"
+          '
 
       - name: Package build outputs
         env:
@@ -164,9 +160,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET: ${{ inputs.target }}
           VARIANT: ${{ inputs.variant }}
-          LTO: ${{ inputs.lto }}
         run: |
           TAG="kernel-${TARGET}-${VARIANT}-$(date -u +'%Y%m%d-%H%M')"
           gh release create "$TAG" "${ARCHIVE_PATH}" \
             --title "OnePlus 15 Kernel (${TARGET} / ${VARIANT})" \
-            --notes "Built from \`${GITHUB_SHA::7}\` | Target: \`${TARGET}\` | Variant: \`${VARIANT}\` | LTO: \`${LTO}\`"
+            --notes "Built from \`${GITHUB_SHA::7}\` | Target: \`${TARGET}\` | Variant: \`${VARIANT}\`"
