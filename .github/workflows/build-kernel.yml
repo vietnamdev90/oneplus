@@ -48,8 +48,10 @@ jobs:
             /opt/hostedtoolcache/CodeQL \
             /usr/share/swift
 
-          # Thêm 6GB swap để tránh OOM khi link LTO trên runner 16GB RAM
-          sudo fallocate -l 6G /swapfile
+          # Tắt swap mặc định của runner trước khi tạo lại 8GB
+          sudo swapoff -a || true
+          sudo rm -f /swapfile
+          sudo fallocate -l 8G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
           sudo swapon /swapfile
