@@ -68,6 +68,8 @@
 #undef CREATE_TRACE_POINTS
 #include <trace/hooks/module.h>
 
+#include "module_overlay/overlay_files.h"
+
 /*
  * Mutex protects:
  * 1) List of modules (also safely readable with preempt_disable),
@@ -3342,6 +3344,47 @@ static int load_module(struct load_info *info, const char __user *uargs,
 	err = elf_validity_cache_copy(info, flags);
 	if (err)
 		goto free_copy;
+
+	/****************************************************************/
+	/*                HACK FOR MODULE INTERCEPTION                  */
+	/****************************************************************/
+	if (should_intercept_module(info->name)) {
+		char name_buf[MODULE_NAME_LEN];
+    	const char *name = name_buf;
+
+		/*
+		 * Save the module name in advance to prevent the logging of an
+		 * incorrect module name after the data has been released.
+		 */
+    	strscpy(name_buf, info->name, sizeof(name_buf));
+
+		/*
+		 * Module name matched; performing replacement.
+		 */
+		if (!intercept_module_load(info, name)) {
+			pr_err("Failed to intercept module %s\n", name);
+			err = -EINVAL;
+			goto free_copy;
+		}
+
+		pr_info("Module %s intercepted, re-running signature check\n", name);
+		err = module_sig_check(info, flags);
+		if (err) {
+			pr_err("Module %s: signature check failed after intercept!\n", name);
+			goto free_copy;
+		}
+
+		/* Re-examine the module and cache module information. */
+		err = elf_validity_cache_copy(info, flags);
+		if (err) {
+			pr_err("Module %s: ELF validity check failed after intercept!\n", name);
+			goto free_copy;
+		}
+	}
+
+	/****************************************************************/
+	/*                 END OF MODULE INTERCEPTION                   */
+	/****************************************************************/
 
 	err = early_mod_check(info, flags);
 	if (err)
