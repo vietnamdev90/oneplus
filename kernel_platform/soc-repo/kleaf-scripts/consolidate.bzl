@@ -32,6 +32,8 @@ def define_consolidated_kernel(name = "kernel_aarch64_consolidate"):
             "certs/signing_key.x509",
         ],
         build_config = ":build.config.qcom.dtb",
+        # The shared gki_defconfig is a full Kconfig input.
+        check_defconfig = "disabled",
         defconfig = "//common:arch/arm64/configs/gki_defconfig",
         pre_defconfig_fragments = [":arch/arm64/configs/consolidate.fragment"],
         # TODO: make this True to align with gki kernel
