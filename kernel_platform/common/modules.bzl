@@ -105,6 +105,12 @@ _ARM64_GKI_MODULES_LIST = [
     "drivers/virt/halla/exynos-hvm.ko",
 ]
 
+# Built by the arm64 kernel and installed in the device vendor partition.
+ARM64_VENDOR_MODULES_LIST = [
+    "drivers/input/touchscreen/atmel_mxt_ts.ko",
+    "drivers/input/touchscreen/goodix_ts.ko",
+]
+
 _X86_GKI_MODULES_LIST = [
     # keep sorted
     "drivers/ptp/ptp_kvm.ko",

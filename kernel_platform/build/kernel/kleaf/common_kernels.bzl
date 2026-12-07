@@ -46,9 +46,6 @@ load(":print_debug.bzl", "print_debug")
 # Always collect_unstripped_modules for common kernels.
 _COLLECT_UNSTRIPPED_MODULES = True
 
-# Always strip modules for common kernels.
-_STRIP_MODULES = False
-
 # Always keep a copy of Module.symvers and .config for common kernels.
 _KEEP_MODULE_SYMVERS = True
 _KEEP_DOT_CONFIG = True
@@ -87,7 +84,8 @@ def common_kernel(
         kcflags = None,
         system_dlkm_extra_archive_files = None,
         clang_autofdo_profile = None,
-        generated_headers_for_module = None):
+        generated_headers_for_module = None,
+        strip_modules = False):
     """Macro for an Android Common Kernel.
 
     The following targets are declared as public API:
@@ -161,6 +159,7 @@ def common_kernel(
         system_dlkm_extra_archive_files: [system_dlkm_image.internal_extra_archive_files](#system_dlkm_image-internal_extra_archive_files)
         clang_autofdo_profile: See [kernel_build.clang_autofdo_profile](kernel.md#kernel_build-clang_autofdo_profile)
         generated_headers_for_module: See [kernel_build.generated_headers_for_module](kernel.md#kernel_build-generated_headers_for_module)
+        strip_modules: Strip debug sections during modules_install, before signing.
     """
     json_target_config = dict(
         name = name,
@@ -190,6 +189,7 @@ def common_kernel(
         ddk_module_headers = ddk_module_headers,
         extra_dist = extra_dist,
         generated_headers_for_module = generated_headers_for_module,
+        strip_modules = strip_modules,
     )
 
     print_debug(
@@ -249,7 +249,7 @@ def common_kernel(
         post_defconfig_fragments = post_defconfig_fragments,
         visibility = visibility,
         collect_unstripped_modules = _COLLECT_UNSTRIPPED_MODULES,
-        strip_modules = _STRIP_MODULES,
+        strip_modules = strip_modules,
         keep_module_symvers = _KEEP_MODULE_SYMVERS,
         keep_dot_config = _KEEP_DOT_CONFIG,
         kmi_symbol_list = kmi_symbol_list,

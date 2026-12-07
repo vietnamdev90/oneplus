@@ -112,7 +112,7 @@ jobs:
           DIST_DIR="kernel_platform/out/msm-kernel-${TARGET}-${VARIANT}/dist"
           KP_OUT="device/qcom/${TARGET}-kernel"
           OUT_PKG="${RUNNER_TEMP}/kernel_out"
-          mkdir -p "$OUT_PKG/boot" "$OUT_PKG/modules" "$OUT_PKG/dtbs"
+          mkdir -p "$OUT_PKG/boot" "$OUT_PKG/dtbs"
 
           echo "=== Checking dist output ==="
           ls -lh "$DIST_DIR" || true
@@ -128,8 +128,19 @@ jobs:
             [ -f "${DIST_DIR}/${f}" ] && cp "${DIST_DIR}/${f}" "$OUT_PKG/boot/"
           done
           [ -d "${KP_OUT}/merged-dtbs" ] && cp -r "${KP_OUT}/merged-dtbs/"* "$OUT_PKG/dtbs/" 2>/dev/null || true
-          find "$DIST_DIR" -maxdepth 1 -name "*.ko" -exec cp {} "$OUT_PKG/modules/" \;
-          [ -f "${KP_OUT}/modules.load" ] && cp "${KP_OUT}/modules.load" "$OUT_PKG/modules/"
+          if [ "$TARGET" = canoe ]; then
+            for entry in vendor_boot:initramfs vendor_dlkm:vendor_dlkm system_dlkm:system_dlkm; do
+              partition="${entry%%:*}"
+              staging="${entry#*:}"
+              archive="$DIST_DIR/${staging}_staging_archive.tar.gz"
+              mkdir -p "$OUT_PKG/$partition"
+              tar -xf "$archive" -C "$OUT_PKG/$partition"
+            done
+          else
+            mkdir -p "$OUT_PKG/modules"
+            find "$DIST_DIR" -maxdepth 1 -name "*.ko" -exec cp {} "$OUT_PKG/modules/" \;
+            [ -f "${KP_OUT}/modules.load" ] && cp "${KP_OUT}/modules.load" "$OUT_PKG/modules/"
+          fi
 
           ARCHIVE_NAME="oneplus15-${TARGET}-${VARIANT}-$(date -u +'%Y%m%d-%H%M').tar.zst"
           tar -C "$OUT_PKG" -cf - . | zstd -T0 -9 -o "${RUNNER_TEMP}/${ARCHIVE_NAME}"

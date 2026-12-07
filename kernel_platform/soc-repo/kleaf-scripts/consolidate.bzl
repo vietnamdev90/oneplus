@@ -9,7 +9,7 @@ load(
     "kernel_modules_install",
     "kernel_unstripped_modules_archive",
 )
-load("//common:modules.bzl", "get_gki_modules_list", "get_kunit_modules_list")
+load("//common:modules.bzl", "ARM64_VENDOR_MODULES_LIST", "get_gki_modules_list", "get_kunit_modules_list")
 
 def define_consolidated_kernel(name = "kernel_aarch64_consolidate"):
     # mostly copied from build/kleaf/common_kernels.bzl:_define_common_kernel().
@@ -36,9 +36,8 @@ def define_consolidated_kernel(name = "kernel_aarch64_consolidate"):
         check_defconfig = "disabled",
         defconfig = "//common:arch/arm64/configs/gki_defconfig",
         pre_defconfig_fragments = [":arch/arm64/configs/consolidate.fragment"],
-        # TODO: make this True to align with gki kernel
-        strip_modules = False,
-        module_implicit_outs = get_gki_modules_list("arm64") + get_kunit_modules_list("arm64"),
+        strip_modules = True,
+        module_implicit_outs = get_gki_modules_list("arm64") + get_kunit_modules_list("arm64") + ARM64_VENDOR_MODULES_LIST,
         collect_unstripped_modules = True,
         keep_module_symvers = True,
         pack_module_env = True,

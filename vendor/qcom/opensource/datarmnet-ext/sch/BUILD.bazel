@@ -1,6 +1,8 @@
 load(":define_sch.bzl", "define_sch")
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 
+package(default_visibility = ["//soc-repo:__pkg__"])
+
 define_sch("sun", "consolidate")
 define_sch("sun", "perf")
 

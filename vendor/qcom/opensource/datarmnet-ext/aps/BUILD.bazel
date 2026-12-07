@@ -1,6 +1,8 @@
 load(":define_aps.bzl", "define_aps")
 load("//build/kernel/kleaf:kernel.bzl", "ddk_headers", "ddk_module")
 
+package(default_visibility = ["//soc-repo:__pkg__"])
+
 define_aps("sun", "consolidate")
 define_aps("sun", "perf")
 

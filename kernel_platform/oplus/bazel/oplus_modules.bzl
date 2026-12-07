@@ -185,3 +185,4 @@ def define_oplus_ddk_modules(target, msm_target, variant):
         srcs = [":{}_all_oplus_ddk_modules_files".format(target)],
         destdir = "../device/qcom/canoe-kernel/oplus_ddk",
     )
+    return oplus_ddk_targets

@@ -1,5 +1,6 @@
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("//common:modules.bzl", "ARM64_VENDOR_MODULES_LIST")
 load(":kleaf-scripts/msm_kernel_extensions.bzl", "define_extras", "get_gki_ramdisk_prebuilt_binary", "get_vendor_ramdisk_binaries")
 load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
 load("//build/kernel/kleaf:hermetic_tools.bzl", "hermetic_genrule")
@@ -18,7 +19,7 @@ load(":kleaf-scripts/consolidate.bzl", "define_consolidated_kernel")
 load(":kleaf-scripts/dtbs.bzl", "define_qcom_dtbs")
 load(":kleaf-scripts/modules_unprotected.bzl", "get_unprotected_vendor_modules_list")
 load(":kleaf-scripts/msm_dtc.bzl", "define_dtc_dist")
-load(":kleaf-scripts/techpack_modules.bzl", "define_techpack_modules")
+load(":kleaf-scripts/techpack_modules.bzl", "get_techpack_modules")
 load(":qcom_modules.bzl", "registry")
 load("//build/kernel/oplus:oplus_modules.bzl", "define_oplus_ddk_modules")
 
@@ -57,6 +58,12 @@ def define_single_android_build(
         implicit_config_fragment = None,
         config_path = None):
     stem = "{}_{}".format(name, variant)
+    oplus_modules = define_oplus_ddk_modules(stem, name, variant)
+    partition_modules = name == "canoe"
+    extra_modules = get_techpack_modules(name, variant)
+    if partition_modules:
+        extra_modules += oplus_modules
+
     modules = registry.define_modules(
         stem,
         config_fragment,
@@ -64,19 +71,40 @@ def define_single_android_build(
         ddk_config_deps,
         implicit_config_fragment,
         config_path = config_path,
+        extra_modules = extra_modules,
     )
+
+    vendor_list_cmd = """
+      touch "$@"
+      for module in {mod_list}; do
+        basename "$$module".ko >> "$@"
+      done
+    """.format(mod_list = " ".join(modules))
+    if partition_modules:
+        # Group and rule names can differ from the files they emit.
+        vendor_list_cmd = """
+          for module in $(SRCS); do
+            case "$$module" in *.ko) basename "$$module";; esac
+          done > "$@"
+          printf '%s\\n' {in_tree_modules} >> "$@"
+        """.format(in_tree_modules = " ".join([path.split("/")[-1] for path in ARM64_VENDOR_MODULES_LIST]))
 
     hermetic_genrule(
         name = "{}_vendor_dlkm_modules_list_generated".format(stem),
-        srcs = [],
+        srcs = [":{}_all_modules".format(stem)] if partition_modules else [],
         outs = ["modules.list.vendor_dlkm.{}".format(stem)],
-        cmd = """
-          touch "$@"
-          for module in {mod_list}; do
-            basename "$$module".ko >> "$@"
-          done
-        """.format(mod_list = " ".join(modules)),
+        cmd = vendor_list_cmd,
     )
+
+    boot_modules = "modules-lists/modules.list.msm.{}".format(name)
+    if partition_modules:
+        hermetic_genrule(
+            name = "{}_vendor_boot_modules_list".format(stem),
+            srcs = [boot_modules, "//oplus/config:modules.vendor_boot.list.oplus"],
+            outs = ["modules.list.vendor_boot.{}".format(stem)],
+            cmd = """awk 'NF && !seen[$$0]++' $(SRCS) > "$@" """,
+        )
+        boot_modules = ":{}_vendor_boot_modules_list".format(stem)
 
     if dtb_target:
         dtb_list, dtbo_list = define_qcom_dtbs(
@@ -146,8 +174,9 @@ def define_single_android_build(
         build_initramfs = True,
         build_dtbo = True,
         build_vendor_dlkm = True,
+        vendor_dlkm_archive = partition_modules,
         dedup_dlkm_modules = True,  # removes system_dlkm modules from vendor_dlkm
-        modules_list = "modules-lists/modules.list.msm.{}".format(name),
+        modules_list = boot_modules,
         vendor_dlkm_modules_list = ":{}_vendor_dlkm_modules_list_generated".format(stem),
         system_dlkm_modules_blocklist = "modules-lists/modules.systemdlkm_blocklist.msm.{}".format(name),
         vendor_dlkm_modules_blocklist = "modules-lists/modules.vendor_blocklist.msm.{}".format(name),
@@ -258,6 +287,14 @@ def define_single_android_build(
         for module in modules
     ]
 
+    if partition_modules:
+        native.filegroup(
+            name = "{}_vendor_boot_staging".format(stem),
+            srcs = [":{}_images_initramfs".format(stem)],
+            output_group = "initramfs_staging_archive",
+        )
+        dist_data.append(":{}_vendor_boot_staging".format(stem))
+
     vendor_dlkm_module_unprotected_list = get_unprotected_vendor_modules_list(stem)
     vendor_unprotected_dlkm = " ".join(vendor_dlkm_module_unprotected_list)
     if vendor_unprotected_dlkm:
@@ -300,9 +337,6 @@ def define_single_android_build(
     define_abl_dist(stem, name, variant)
 
     define_dtc_dist(stem, name, variant)
-
-    define_techpack_modules(stem, name, variant)
-    define_oplus_ddk_modules(stem, name, variant)
 
     define_extras(stem, kbuild_config = base_kernel)
 

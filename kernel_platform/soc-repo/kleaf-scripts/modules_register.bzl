@@ -49,7 +49,8 @@ def _generate_ddk_target(
         base_kernel,
         ddk_config_deps,
         implicit_config_fragment,
-        config_path):
+        config_path,
+        extra_modules):
     native.alias(
         name = "{}_base_kernel".format(target_variant),
         actual = base_kernel,
@@ -141,23 +142,24 @@ def _generate_ddk_target(
             actual = ":all_headers",
             visibility = ["//visibility:public"],
         )
+    module_labels = module_names.values() + [
+        "//vendor/oplus/kernel/storage:ufs-oplus-dbg",
+        "//vendor/oplus/kernel/device_info/device_info/bazel:device_info",
+        "//vendor/oplus/kernel/storage:oplus_bsp_storage_io_metrics",
+        "//vendor/oplus/kernel/storage:storage_log",
+        "//vendor/oplus/kernel/storage:oplus_uprobe",
+        "//vendor/oplus/kernel/storage:oplus_file_record",
+        "//vendor/oplus/kernel/boot:oplus_bsp_dfr_qcom_enhance_watchdog",
+        "//vendor/oplus/kernel/cpu:oplus_bsp_sched_assist",
+        "//vendor/oplus/kernel/cpu:oplus_bsp_frame_boost",
+        "//vendor/oplus/kernel/mm:oplus_bsp_mm_osvelte",
+        "//vendor/oplus/kernel/cpu:cpufreq_bouncing",
+        "//vendor/oplus/kernel/cpu:oplus_bsp_task_overload",
+        "//vendor/oplus/kernel/storage:oplus_wq_dynamic_priority",
+    ] + extra_modules
     kernel_module_group(
         name = "{}_all_modules".format(target_variant),
-        srcs = module_names.values() + [
-            "//vendor/oplus/kernel/storage:ufs-oplus-dbg",
-            "//vendor/oplus/kernel/device_info/device_info/bazel:device_info",
-            "//vendor/oplus/kernel/storage:oplus_bsp_storage_io_metrics",
-            "//vendor/oplus/kernel/storage:storage_log",
-            "//vendor/oplus/kernel/storage:oplus_uprobe",
-            "//vendor/oplus/kernel/storage:oplus_file_record",
-            "//vendor/oplus/kernel/boot:oplus_bsp_dfr_qcom_enhance_watchdog",
-            "//vendor/oplus/kernel/cpu:oplus_bsp_sched_assist",
-            "//vendor/oplus/kernel/cpu:oplus_bsp_frame_boost",
-            "//vendor/oplus/kernel/mm:oplus_bsp_mm_osvelte",
-            "//vendor/oplus/kernel/cpu:cpufreq_bouncing",
-            "//vendor/oplus/kernel/cpu:oplus_bsp_task_overload",
-            "//vendor/oplus/kernel/storage:oplus_wq_dynamic_priority",
-        ],
+        srcs = {label: True for label in module_labels}.keys(),
         visibility = ["//visibility:public"],
     )
 
@@ -258,7 +260,8 @@ def create_module_registry():
             base_kernel,
             ddk_config_deps = None,
             implicit_config_fragment = None,
-            config_path = None):
+            config_path = None,
+            extra_modules = []):
         """Define register modules for a target/variant.
 
         Creates the following rules:
@@ -288,6 +291,7 @@ def create_module_registry():
             config_path: Path to the file which declares config_fragment.
               Optional. If set, an executable {target_variant}_menuconfig is created
               which can run menuconfig and update the config_path file.
+            extra_modules: Additional module targets for installation.
 
         Returns:
             The list of all enabled modules *without* the target_variant/ prefix.
@@ -301,6 +305,7 @@ def create_module_registry():
             ddk_config_deps,
             implicit_config_fragment,
             config_path,
+            extra_modules,
         )
 
     return struct(

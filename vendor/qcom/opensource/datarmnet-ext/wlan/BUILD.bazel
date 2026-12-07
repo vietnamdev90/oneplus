@@ -1,6 +1,8 @@
 load(":define_wlan.bzl", "define_wlan")
 load("//build/kernel/kleaf:kernel.bzl", "ddk_headers", "ddk_module")
 
+package(default_visibility = ["//soc-repo:__pkg__"])
+
 define_wlan("sun", "consolidate")
 define_wlan("sun", "perf")
 

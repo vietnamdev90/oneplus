@@ -203,6 +203,7 @@ def _initramfs_impl(ctx):
     )
     return [
         default_info,
+        OutputGroupInfo(initramfs_staging_archive = depset([initramfs_staging_archive])),
         InitramfsInfo(
             initramfs_img = initramfs_img,
             initramfs_staging_archive = initramfs_staging_archive,
