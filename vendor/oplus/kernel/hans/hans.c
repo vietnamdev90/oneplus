@@ -309,8 +309,15 @@ void unregister_hans_vendor_hooks(void)
 	unregister_trace_android_vh_do_send_sig_info(send_signal_handler, NULL);
 }
 
+static bool hans_enabled;
+module_param_named(enabled, hans_enabled, bool, 0444);
+MODULE_PARM_DESC(enabled, "Enable Oplus Hans kernel hooks at module load");
+
 static int __init hans_core_init(void)
 {
+	if (!hans_enabled)
+		return 0;
+
         if (genl_register_family(&hans_genl_family) != 0) {
                 pr_err("%s: genl_register_family error!\n", __func__);
 		goto genl_failed;
@@ -341,6 +348,9 @@ genl_failed:
 
 static void __exit hans_core_exit(void)
 {
+	if (!hans_enabled)
+		return;
+
 	genl_unregister_family(&hans_genl_family);
 	unregister_hans_vendor_hooks();
 	hans_netfilter_deinit();

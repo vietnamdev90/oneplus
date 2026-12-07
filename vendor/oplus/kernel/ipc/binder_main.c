@@ -10,9 +10,16 @@
 
 #include "binder_main.h"
 
+static bool binder_strategy_enabled;
+module_param_named(enabled, binder_strategy_enabled, bool, 0444);
+MODULE_PARM_DESC(enabled, "Enable Oplus Binder scheduling policies at module load");
+
 static int __init oplus_binder_strategy_init(void)
 {
 	int ret = 0;
+
+	if (!binder_strategy_enabled)
+		return 0;
 
 	oplus_binder_sysfs_init();
 	oplus_binder_sched_init();

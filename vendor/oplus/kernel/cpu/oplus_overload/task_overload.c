@@ -88,7 +88,11 @@ static struct proc_dir_entry *parent;
 
 unsigned int walt_scale_demand_divisor;
 
-int sysctl_abnormal_enable = true;
+static bool task_overload_enabled;
+module_param_named(enabled, task_overload_enabled, bool, 0444);
+MODULE_PARM_DESC(enabled, "Enable Oplus task overload policy at module load");
+
+int sysctl_abnormal_enable;
 EXPORT_SYMBOL(sysctl_abnormal_enable);
 
 #define scale_demand(d) ((d)/walt_scale_demand_divisor)
@@ -208,8 +212,12 @@ EXPORT_SYMBOL(walt_update_cluster_id);
 
 bool is_task_overload(struct task_struct *task)
 {
-	struct oplus_task_struct *ots = get_oplus_task_struct(task);
+	struct oplus_task_struct *ots;
 
+	if (!task_overload_enabled)
+		return false;
+
+	ots = get_oplus_task_struct(task);
 	if (IS_ERR_OR_NULL(ots))
 		return false;
 	if (ots->abnormal_flag <= ABNORMAL_THRESHOLD)
@@ -222,8 +230,12 @@ bool test_task_overload(struct task_struct *task)
 {
 	int ux_stat = 0;
 	int fbg_stat = 0;
-	struct oplus_task_struct *ots = get_oplus_task_struct(task);
+	struct oplus_task_struct *ots;
 
+	if (!task_overload_enabled)
+		return false;
+
+	ots = get_oplus_task_struct(task);
 	if (IS_ERR_OR_NULL(ots))
 		return false;
 
@@ -263,8 +275,12 @@ EXPORT_SYMBOL(test_task_overload);
 
 bool check_skip_task_goplus(struct task_struct *task, unsigned int prev_cpu, unsigned int new_cpu)
 {
-	struct oplus_task_struct *ots = get_oplus_task_struct(task);
+	struct oplus_task_struct *ots;
 
+	if (!task_overload_enabled)
+		return false;
+
+	ots = get_oplus_task_struct(task);
 	if (IS_ERR_OR_NULL(ots))
 		return false;
 
@@ -293,8 +309,12 @@ bool check_abnormal_freq(struct task_struct *p)
 {
 	unsigned int freq = 0;
 	unsigned int freq_max = 0;
-	struct oplus_task_struct *ots = get_oplus_task_struct(p);
+	struct oplus_task_struct *ots;
 
+	if (!task_overload_enabled)
+		return false;
+
+	ots = get_oplus_task_struct(p);
 	if (IS_ERR_OR_NULL(ots))
 		return false;
 	freq = cpufreq_quick_get(goplus_cpu);
@@ -315,9 +335,14 @@ bool check_abnormal_task_util(struct task_struct *p)
 {
 	int cpu;
 	unsigned long thresh_load;
-	struct reciprocal_value spc_rdiv = reciprocal_value(100);
-	struct oplus_task_struct *ots = get_oplus_task_struct(p);
+	struct reciprocal_value spc_rdiv;
+	struct oplus_task_struct *ots;
 
+	if (!task_overload_enabled)
+		return false;
+
+	spc_rdiv = reciprocal_value(100);
+	ots = get_oplus_task_struct(p);
 	if (IS_ERR_OR_NULL(ots))
 		return false;
 	if (!p)
@@ -488,6 +513,10 @@ static int __init proc_task_overload_init(void)
 {
 	struct proc_dir_entry *pentry;
 
+	if (!task_overload_enabled)
+		return 0;
+
+	sysctl_abnormal_enable = true;
 	parent = proc_mkdir("task_overload", NULL);
 	if (!parent)
 		goto ERROR_INIT_DIR;
