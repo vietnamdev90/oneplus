@@ -130,6 +130,8 @@ def get_gki_modules_list(arch = None):
     if arch == "arm":
         gki_modules_list += _ARM_GKI_MODULES_LIST
     elif arch == "arm64":
+        # gki_defconfig builds netfs into the kernel for NFS caching and CIFS.
+        gki_modules_list.remove("fs/netfs/netfs.ko")
         gki_modules_list += _ARM64_GKI_MODULES_LIST
     elif arch == "i386":
         gki_modules_list += _X86_GKI_MODULES_LIST
