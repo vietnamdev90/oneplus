@@ -74,28 +74,6 @@ def define_single_android_build(
         extra_modules = extra_modules,
     )
 
-    vendor_list_cmd = """
-      touch "$@"
-      for module in {mod_list}; do
-        basename "$$module".ko >> "$@"
-      done
-    """.format(mod_list = " ".join(modules))
-    if partition_modules:
-        # Group and rule names can differ from the files they emit.
-        vendor_list_cmd = """
-          for module in $(SRCS); do
-            case "$$module" in *.ko) basename "$$module";; esac
-          done > "$@"
-          printf '%s\\n' {in_tree_modules} >> "$@"
-        """.format(in_tree_modules = " ".join([path.split("/")[-1] for path in ARM64_VENDOR_MODULES_LIST]))
-
-    hermetic_genrule(
-        name = "{}_vendor_dlkm_modules_list_generated".format(stem),
-        srcs = [":{}_all_modules".format(stem)] if partition_modules else [],
-        outs = ["modules.list.vendor_dlkm.{}".format(stem)],
-        cmd = vendor_list_cmd,
-    )
-
     boot_modules = "modules-lists/modules.list.msm.{}".format(name)
     if partition_modules:
         hermetic_genrule(
@@ -105,6 +83,36 @@ def define_single_android_build(
             cmd = """awk 'NF && !seen[$$0]++' $(SRCS) > "$@" """,
         )
         boot_modules = ":{}_vendor_boot_modules_list".format(stem)
+
+    vendor_dlkm_module_unprotected_list = get_unprotected_vendor_modules_list(stem)
+    vendor_list_cmd = """
+      touch "$@"
+      for module in {mod_list}; do
+        basename "$$module".ko >> "$@"
+      done
+    """.format(mod_list = " ".join(modules))
+    if partition_modules:
+        # Group and rule names can differ from the files they emit.
+        # Keep the explicit unprotected vendor copies alongside the GKI copies.
+        vendor_list_cmd = """
+          (
+            for module in $(SRCS); do
+              case "$$module" in *.ko) basename "$$module";; esac
+            done
+            printf '%s\\n' {in_tree_modules}
+          ) | awk 'FNR == NR {{ count = split($$0, fields, "/"); early[fields[count]] = 1; next }}
+                    !early[$$0] && !seen[$$0]++' $(location {boot_modules}) - > "$@"
+        """.format(
+            in_tree_modules = " ".join(ARM64_VENDOR_MODULES_LIST + vendor_dlkm_module_unprotected_list),
+            boot_modules = boot_modules,
+        )
+
+    hermetic_genrule(
+        name = "{}_vendor_dlkm_modules_list_generated".format(stem),
+        srcs = [":{}_all_modules".format(stem), boot_modules] if partition_modules else [],
+        outs = ["modules.list.vendor_dlkm.{}".format(stem)],
+        cmd = vendor_list_cmd,
+    )
 
     if dtb_target:
         dtb_list, dtbo_list = define_qcom_dtbs(
@@ -295,7 +303,6 @@ def define_single_android_build(
         )
         dist_data.append(":{}_vendor_boot_staging".format(stem))
 
-    vendor_dlkm_module_unprotected_list = get_unprotected_vendor_modules_list(stem)
     vendor_unprotected_dlkm = " ".join(vendor_dlkm_module_unprotected_list)
     if vendor_unprotected_dlkm:
         write_file(
