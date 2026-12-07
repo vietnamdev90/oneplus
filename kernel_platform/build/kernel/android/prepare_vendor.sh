@@ -163,8 +163,14 @@ fi
 ################################################################################
 # Create a build config used for this run of prepare_vendor
 # Temporary KP output directory so as to not accidentally touch a prebuilt KP output folder
-export TEMP_KP_OUT_DIR=$(mktemp -d ${ANDROID_PRODUCT_OUT:+-p ${ANDROID_PRODUCT_OUT}})
-trap "rm -rf ${TEMP_KP_OUT_DIR}" exit
+if [ -n "${ANDROID_PRODUCT_OUT}" ]; then
+  mkdir -p "${ANDROID_PRODUCT_OUT}"
+  TEMP_KP_OUT_DIR=$(mktemp -d -p "${ANDROID_PRODUCT_OUT}")
+else
+  TEMP_KP_OUT_DIR=$(mktemp -d)
+fi
+export TEMP_KP_OUT_DIR
+trap 'rm -rf -- "${TEMP_KP_OUT_DIR}"' EXIT
 (
   cd ${ROOT_DIR}
   OUT_DIR=${TEMP_KP_OUT_DIR} ./build/brunch ${KERNEL_TARGET} ${KERNEL_VARIANT}
@@ -191,7 +197,7 @@ if [ -z "${ANDROID_KP_OUT_DIR}" ]; then
 fi
 
 # Clean up temporary KP output directory
-rm -rf ${TEMP_KP_OUT_DIR}
+rm -rf -- "${TEMP_KP_OUT_DIR}"
 trap - EXIT
 echo "  kernel platform output: ${ANDROID_KP_OUT_DIR}"
 
