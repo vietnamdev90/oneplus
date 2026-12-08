@@ -1,3 +1,4 @@
+oplus_bsp_dfr_shutdown_speed.ko
 oplus_bsp_dfr_reboot_speed.ko
 oplusboot.ko
 oplus_ftm_mode.ko
